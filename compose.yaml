@@ -1,0 +1,31 @@
+name: stock-ai
+
+services:
+  backend:
+    image: stock-ai-backend:local
+
+    build:
+      context: .
+      dockerfile: Dockerfile
+
+    env_file:
+      - .env.docker
+
+    ports:
+      - "127.0.0.1:18000:8000"
+
+    init: true
+    restart: "no"
+    stop_grace_period: 30s
+
+    security_opt:
+      - no-new-privileges:true
+
+    cap_drop:
+      - ALL
+
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

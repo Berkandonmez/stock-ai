@@ -1,0 +1,37 @@
+# Önce bütün dosyaları dışarıda bırak.
+**
+
+# Yalnızca backend için gerekli dosyaları gönder.
+!Dockerfile
+!.dockerignore
+!requirements.txt
+!main.py
+!app_settings.py
+!alembic.ini
+
+!database/
+!database/**
+!providers/
+!providers/**
+!repositories/
+!repositories/**
+!routers/
+!routers/**
+!services/
+!services/**
+!alembic/
+!alembic/**
+
+# İzin verilen klasörlerin içindekileri de koru.
+**/__pycache__/
+**/*.py[cod]
+**/.env
+**/.env.*
+**/*.log
+**/*.dump
+**/*.backup
+**/*.pem
+**/*.key
+**/*service-account*.json
+**/*firebase-adminsdk*.json
+**/credentials*.json
