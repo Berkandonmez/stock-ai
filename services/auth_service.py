@@ -25,6 +25,7 @@ class AuthContext:
     session_id: int
     user_id: int
     email: str
+    expires_at: datetime | None = None
 
 
 class AuthService:
@@ -119,8 +120,11 @@ class AuthService:
             )
         if row is None:
             raise InvalidCredentials()
-        session_id, user_id, email = row
-        return AuthContext(session_id=session_id, user_id=user_id, email=email)
+        session_id, user_id, email, expires_at = row
+        return AuthContext(
+            session_id=session_id, user_id=user_id, email=email,
+            expires_at=expires_at,
+        )
 
     async def logout(self, context: AuthContext):
         async with SessionLocal() as session:

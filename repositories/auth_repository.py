@@ -34,7 +34,7 @@ class AuthRepository:
 
     async def find_active_session(self, session: AsyncSession, token_hash: str):
         result = await session.execute(
-            select(UserSession.id, User.id, User.email)
+            select(UserSession.id, User.id, User.email, UserSession.expires_at)
             .join(User, User.id == UserSession.user_id)
             .where(
                 UserSession.token_hash == token_hash,

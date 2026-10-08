@@ -17,6 +17,9 @@ from repositories.request_limit_repository import (
 from services.auth_service import (
     AuthContext, InvalidCredentials, RegistrationConflict, auth_service,
 )
+from routers.web_session import (
+    WEB_SESSION_COOKIE, check_web_request, clear_web_session, set_web_session,
+)
 
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
@@ -61,14 +64,21 @@ def unauthorized():
 
 
 async def require_auth(
+    request: Request,
     credentials: Annotated[
         HTTPAuthorizationCredentials | None, Depends(bearer)
     ],
 ) -> AuthContext:
-    if credentials is None or credentials.scheme.lower() != "bearer":
-        raise unauthorized()
+    if credentials is not None and credentials.scheme.lower() == "bearer":
+        token = credentials.credentials
+    else:
+        token = request.cookies.get(WEB_SESSION_COOKIE)
+        if not token:
+            raise unauthorized()
+        if request.method not in {"GET", "HEAD", "OPTIONS"}:
+            check_web_request(request)
     try:
-        return await auth_service.authenticate(credentials.credentials)
+        return await auth_service.authenticate(token)
     except InvalidCredentials as error:
         raise unauthorized() from error
 
@@ -229,3 +239,67 @@ async def me(response: Response,
 async def logout(context: Annotated[AuthContext, Depends(require_auth)]):
     await auth_service.logout(context)
     return Response(status_code=204, headers={"Cache-Control": "no-store"})
+
+
+@router.post("/web/register", status_code=201,
+             dependencies=[Depends(check_web_request), Depends(limit_registration)])
+async def web_register(data: RegisterRequest, response: Response):
+    no_store(response)
+    try:
+        result = await auth_service.register(
+            str(data.email), data.password.get_secret_value()
+        )
+    except RegistrationConflict as error:
+        raise HTTPException(status_code=409,
+                            detail="Bu e-postayla kayıt tamamlanamadı.") from error
+    return set_web_session(response, result)
+
+
+@router.post("/web/login",
+             dependencies=[Depends(check_web_request), Depends(limit_login)])
+async def web_login(data: LoginRequest, response: Response):
+    no_store(response)
+    try:
+        result = await auth_service.login(
+            str(data.email), data.password.get_secret_value()
+        )
+    except InvalidCredentials as error:
+        raise unauthorized() from error
+    return set_web_session(response, result)
+
+
+async def require_web_auth(request: Request) -> AuthContext:
+    token = request.cookies.get(WEB_SESSION_COOKIE)
+    if not token:
+        raise unauthorized()
+    if request.method not in {"GET", "HEAD", "OPTIONS"}:
+        check_web_request(request)
+    try:
+        return await auth_service.authenticate(token)
+    except InvalidCredentials as error:
+        raise unauthorized() from error
+
+
+@router.get("/web/session")
+async def web_session(response: Response,
+                      context: Annotated[AuthContext, Depends(require_web_auth)]):
+    no_store(response)
+    return {"user": {"id": context.user_id, "email": context.email},
+            "expires_at": context.expires_at}
+
+
+@router.post("/web/logout", status_code=204,
+             dependencies=[Depends(check_web_request)])
+async def web_logout(request: Request):
+    # Idempotent: also clears a cookie for an already expired/revoked session.
+    token = request.cookies.get(WEB_SESSION_COOKIE)
+    if token:
+        try:
+            context = await auth_service.authenticate(token)
+        except InvalidCredentials:
+            pass
+        else:
+            await auth_service.logout(context)
+    response = Response(status_code=204)
+    clear_web_session(response)
+    return response

@@ -191,7 +191,9 @@ class AuthServiceTests(unittest.IsolatedAsyncioTestCase):
             await self.service.authenticate(secrets.token_urlsafe(32))
 
     async def test_authenticated_context_contains_verified_identity(self):
-        self.repo.find_active_session.return_value = (5, 2, self.user.email)
+        self.repo.find_active_session.return_value = (
+            5, 2, self.user.email, datetime.now(timezone.utc) + timedelta(days=1)
+        )
         context = await self.service.authenticate(secrets.token_urlsafe(32))
         self.assertEqual((context.session_id, context.user_id), (5, 2))
 
