@@ -23,16 +23,47 @@ from services.firebase_service import (
 class NotificationService:
     RETENTION_DAYS = 4
 
+    def __init__(self):
+        # Process-local wakeup; persistent jobs remain the source of truth.
+        self._delivery_wakeup = asyncio.Event()
+
+    def wake_delivery_queue(self):
+        self._delivery_wakeup.set()
+
+    async def wait_for_delivery(self):
+        try:
+            await asyncio.wait_for(
+                self._delivery_wakeup.wait(), timeout=PUSH_QUEUE_IDLE_SECONDS
+            )
+        except TimeoutError:
+            pass
+
+    @staticmethod
+    def build_push_text(symbol: str, title: str | None,
+                        summary: str | None) -> tuple[str, str]:
+        def clean(value: str | None) -> str:
+            return " ".join((value or "").split())
+
+        def shorten(value: str, limit: int) -> str:
+            return value if len(value) <= limit else value[:limit - 1].rstrip() + "…"
+
+        kap_title = clean(title) or "Yeni KAP Bildirimi"
+        # Only the source KAP summary; no invented/AI-generated explanation.
+        body = clean(summary) or kap_title
+        return shorten(f"{clean(symbol)} - {kap_title}", 120), shorten(body, 240)
+
     async def run_delivery_queue(self):
         print("[PUSH QUEUE START]", flush=True)
 
         try:
             while True:
                 try:
+                    # Clear before claiming: a commit during the DB check is not lost.
+                    self._delivery_wakeup.clear()
                     result = await self.process_next_delivery()
 
                     if result["status"] == "idle":
-                        await asyncio.sleep(PUSH_QUEUE_IDLE_SECONDS)
+                        await self.wait_for_delivery()
                         continue
 
                     print(
@@ -108,7 +139,9 @@ class NotificationService:
                 error_code="recipient_or_device_changed",
             )
 
-        title = payload["title"] or "Yeni KAP Bildirimi"
+        title, body = self.build_push_text(
+            payload["symbol"], payload["title"], payload["summary"]
+        )
         message_id = None
         error_code = None
         retryable = False
@@ -118,8 +151,8 @@ class NotificationService:
             async with asyncio.timeout(15):
                 message_id = await firebase_service.send_notification(
                     token=payload["token"],
-                    title=f"{payload['symbol']} - {title}",
-                    body=payload["summary"] or title,
+                    title=title,
+                    body=body,
                     symbol=payload["symbol"],
                     disclosure_index=payload["disclosure_index"],
                 )

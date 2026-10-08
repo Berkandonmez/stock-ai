@@ -12,6 +12,7 @@ from repositories.disclosure_repository import (
     disclosure_repository
 )
 from repositories.notification_repository import notification_repository
+from services.notification_service import notification_service
 from repositories.push_delivery_repository import (
     push_delivery_repository,
 )
@@ -355,6 +356,10 @@ class DisclosureService:
                 stock.last_kap_sync_at = sync_checked_at
 
             await session.commit()
+
+            if push_queued_count:
+                # Never wake the sender before the KAP/history/push transaction commits.
+                notification_service.wake_delivery_queue()
 
             return {
                 "new_count": len(
