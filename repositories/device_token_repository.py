@@ -6,6 +6,16 @@ from database.models import DeviceToken
 
 
 class DeviceTokenRepository:
+    async def remove_owned_token(self, session: AsyncSession,
+                                 user_id: int, token: str) -> bool:
+        result = await session.execute(
+            delete(DeviceToken).where(
+                DeviceToken.user_id == user_id,
+                DeviceToken.token == token,
+            ).returning(DeviceToken.id)
+        )
+        return result.scalar_one_or_none() is not None
+
     async def delete_invalid_token(
         self,
         session: AsyncSession,

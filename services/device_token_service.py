@@ -16,6 +16,8 @@ class DeviceTokenService:
         )
 
         if existing_token is not None:
+            if existing_token.user_id != user_id:
+                raise ValueError("Cihaz kaydı başka hesaba bağlı. Bildirim kaydını yenile.")
             return{
                 "registered": False,
                 "token_id" : existing_token.id
@@ -33,6 +35,14 @@ class DeviceTokenService:
             "registered": True,
             "token_id": device_token.id
         }
+
+    async def unregister_token(self, session: AsyncSession,
+                               user_id: int, token: str):
+        removed = await device_token_repository.remove_owned_token(
+            session, user_id, token
+        )
+        await session.commit()
+        return {"removed": removed}
 
 
 device_token_service = DeviceTokenService()

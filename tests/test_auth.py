@@ -234,13 +234,18 @@ class AuthApiTests(unittest.TestCase):
             "app": self.app, "Depends": fastapi.Depends,
             "HTTPException": fastapi.HTTPException, "Query": fastapi.Query,
             "BaseModel": pydantic.BaseModel, "require_user_owner": module.require_user_owner,
+            "Field": pydantic.Field,
+            "device_token_service": SimpleNamespace(
+                register_token=AsyncMock(return_value={"registered": True}),
+                unregister_token=AsyncMock(return_value={"removed": True}),
+            ),
             "SessionLocal": FakeSession,
             "watchlist_service": SimpleNamespace(get_user_watchlist=AsyncMock(return_value=[])),
         }
         tree = ast.parse((ROOT / "main.py").read_text(encoding="utf-8-sig"))
         names = {"UserCreate", "WatchlistAdd", "DeviceTokenCreate", "create_user",
                  "add_to_watchlist", "get_watchlist", "remove_from_watchlist",
-                 "register_device_token", "get_notifications", "read_notification",
+                 "register_device_token", "unregister_device_token", "get_notifications", "read_notification",
                  "test_notification"}
         selected = [node for node in tree.body if isinstance(
             node, (ast.ClassDef, ast.AsyncFunctionDef)
@@ -255,6 +260,7 @@ class AuthApiTests(unittest.TestCase):
             ("GET", "/users/2/watchlist", None),
             ("DELETE", "/users/2/watchlist/ASELS", None),
             ("POST", "/users/2/device-tokens", {"token": "offline-token"}),
+            ("DELETE", "/users/2/device-tokens", {"token": "offline-token"}),
             ("GET", "/users/2/notifications", None),
             ("PATCH", "/users/2/notifications/1/read", None),
         ]
@@ -270,6 +276,7 @@ class AuthApiTests(unittest.TestCase):
             ("GET", "/users/1/watchlist", None),
             ("DELETE", "/users/1/watchlist/ASELS", None),
             ("POST", "/users/1/device-tokens", {"token": "offline-token"}),
+            ("DELETE", "/users/1/device-tokens", {"token": "offline-token"}),
             ("GET", "/users/1/notifications", None),
             ("PATCH", "/users/1/notifications/1/read", None),
         ]
@@ -283,6 +290,17 @@ class AuthApiTests(unittest.TestCase):
         response = self.client.get("/users/2/watchlist", headers=self.headers)
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["user_id"], 2)
+
+    def test_owned_device_unregister_is_allowed(self):
+        response = self.client.request("DELETE", "/users/2/device-tokens",
+            json={"token": "offline-token"}, headers=self.headers)
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.json()["removed"])
+
+    def test_device_token_length_validation(self):
+        for token in ("", "x" * 4097):
+            self.assertEqual(self.client.post("/users/2/device-tokens",
+                json={"token": token}, headers=self.headers).status_code, 422)
 
     def test_legacy_registration_and_push_test_are_closed(self):
         self.assertEqual(self.client.post("/users", json={

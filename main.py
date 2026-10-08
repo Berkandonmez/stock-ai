@@ -229,7 +229,7 @@ class WatchlistAdd(BaseModel):
 
 
 class DeviceTokenCreate(BaseModel):
-    token: str
+    token: str = Field(min_length=1, max_length=4096)
 
 class AIPromptRequest(BaseModel):
     prompt: str
@@ -1021,17 +1021,24 @@ async def register_device_token(
     data: DeviceTokenCreate
 ):
 
-    async with SessionLocal() as session:
-        result = (
-            await device_token_service
-            .register_token(
-                session=session,
-                user_id=user_id,
-                token=data.token
+    try:
+        async with SessionLocal() as session:
+            return await device_token_service.register_token(
+                session=session, user_id=user_id, token=data.token
             )
-        )
+    except ValueError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
 
-    return result
+
+@app.delete(
+    "/users/{user_id}/device-tokens",
+    dependencies=[Depends(require_user_owner)],
+)
+async def unregister_device_token(user_id: int, data: DeviceTokenCreate):
+    async with SessionLocal() as session:
+        return await device_token_service.unregister_token(
+            session=session, user_id=user_id, token=data.token
+        )
 
 
 @app.get(
